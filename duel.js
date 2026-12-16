@@ -17,9 +17,9 @@
     if(stats.some(s=>s.group==='Общее'&&s.name==='Урон')&&stats.some(s=>s.group==='Атака'))return 'Атака';
     return null;
   }
-  function weapon(unit,stats,hints,actions,target){
-    const group=groupFor(stats,target);if(!group)return null;
-    const split=group.startsWith('Атака по ');
+  function weapon(unit,stats,hints,actions,target,attackGroup){
+    const group=attackGroup || groupFor(stats,target);if(!group)return null;
+    const split=group.startsWith('Атака по ') || group===unit.secondaryAttack;
     const val=(name)=>{let v=stat(stats,group,name);if(v===undefined&&!split)v=stat(stats,'Общее',name);return v;};
     const match=Object.entries(hints).find(([k,h])=>k.startsWith('12:')&&k.endsWith(':dmgVal1')&&(h.group===group||(!split&&h.group==='')));
     const id=match?.[0].split(':')[1],raw=window.GEAR_DUEL_WEAPONS?.[id];
@@ -28,7 +28,6 @@
     if(targetText==='Воздушные'&&target!=='air')return null;
     if(targetText&& !['Любые цели','Наземные','Воздушные'].includes(targetText))return null;
     const rawRange=val('Дальность атаки');
-    // An omitted target restriction is only interpreted for a normal melee attack.
     if(!targetText&&(rawRange!=='Ближний бой'||target==='air'))return null;
     let range=rawRange==='Ближний бой'?1:number(rawRange,number(raw?.range));
     const type=val('Тип урона');let dmg=number(val('Урон')),attacks=number(val('Скорость атаки'));

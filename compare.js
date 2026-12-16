@@ -88,6 +88,10 @@
 
   function comparisonMetrics(unit, builds, hints, level) {
     const groups = [];
+    const stats = unit.levels.find(entry => entry.level === level)?.stats || [];
+    const precision = (group, name, fallback) => ({
+      digits: stats.find(stat => stat.group === group && stat.name === name)?.digits ?? fallback
+    });
     const buildValues = field => builds.map(build => build[field]);
     function section(title, note = '') {
       const rows = [];
@@ -100,27 +104,32 @@
     const core = section('Основное');
     core('Здоровье', 'hp', buildValues('life'), 'HP');
     core('Регенерация', 'regen', buildValues('regen'), 'HP/мин');
-    core('Скорость движения', 'movespeed', buildValues('move'), '/мин');
+    core('Скорость движения', 'movespeed', buildValues('move'), '/мин', precision('Перемещение', 'Скорость движения', 1));
 
     const gathering = section('Добыча ресурсов');
     gathering('Время добычи золота', 'gold', buildValues('gold'), 'сек.', {smallerIsBetter:true});
     gathering('Время добычи древесины', 'wood', buildValues('wood'), 'сек.', {smallerIsBetter:true});
 
-    const stats = unit.levels.find(entry => entry.level === level)?.stats || [];
     const splitAttack = stats.some(stat => stat.group === 'Атака по воздушным' && stat.name === 'Урон');
-    const targets = splitAttack ? ['ground', 'air'] : ['ground'];
-    for (const target of targets) {
-      const attackGroup = splitAttack ? (target === 'ground' ? 'Атака по наземным' : 'Атака по воздушным') : 'Атака';
-      const add = section(splitAttack ? `${attackGroup} целям` : attackGroup);
-      const weapons = builds.map(build => window.GearDuel.weapon(unit, stats, hints, build.allActions, target));
+    const attacks = unit.secondaryAttack
+      ? [['ground', 'Атака'], ['ground', unit.secondaryAttack]]
+      : splitAttack ? [['ground', 'Атака по наземным'], ['air', 'Атака по воздушным']] : [['ground', 'Атака']];
+    for (const [target, attackGroup] of attacks) {
+      let title = splitAttack ? `${attackGroup} целям` : attackGroup;
+      if (unit.secondaryAttack) {
+        const type = stats.find(s => s.group === attackGroup && s.name === 'Тип урона').value;
+        title = `${attackGroup === 'Атака' ? unit.attackLabel : attackGroup} · ${type}`;
+      }
+      const add = section(title);
+      const weapons = builds.map(build => window.GearDuel.weapon(unit, stats, hints, build.allActions, target, unit.secondaryAttack ? attackGroup : undefined));
       const values = (field, readWeapon) => weapons.map((weapon, i) =>
-        weapon ? readWeapon(weapon) : (splitAttack ? null : builds[i][field]));
-      add('Урон за удар', 'dmg', values('damage', weapon => weapon.damage));
-      add('Шанс крита', 'crit_chance', values('crit', weapon => weapon.crit), '%');
-      add('Критический урон', 'crit_dmg', values('critDmg', weapon => weapon.critDmg), '%');
-      add('Скорость атаки', 'attack_speed', values('attacks', weapon => 60 / weapon.interval), '/мин');
+        weapon ? readWeapon(weapon) : (splitAttack || unit.secondaryAttack ? null : builds[i][field]));
+      add('Урон за удар', 'dmg', values('damage', weapon => weapon.damage), '', precision(attackGroup, 'Урон', 0));
+      add('Шанс крита', 'crit_chance', values('crit', weapon => weapon.crit), '%', precision(attackGroup, 'Шанс крит. атаки', 1));
+      add('Критический урон', 'crit_dmg', values('critDmg', weapon => weapon.critDmg), '%', precision(attackGroup, 'Крит. урон', 0));
+      add('Скорость атаки', 'attack_speed', values('attacks', weapon => 60 / weapon.interval), '/мин', precision(attackGroup, 'Скорость атаки', 1));
       if (!stats.some(stat => stat.group === attackGroup && stat.name === 'Дальность атаки' && stat.value === 'Ближний бой')) {
-        add('Дальность атаки', 'range', values('distance', weapon => weapon.range), 'кл.');
+        add('Дальность атаки', 'range', values('distance', weapon => weapon.range), 'кл.', precision(attackGroup, 'Дальность атаки', 1));
       }
       add('Средний урон в минуту', 'dmg', weapons.map(weapon =>
         weapon ? weapon.damage * (1 + weapon.crit * weapon.critDmg / 10000) * (60 / weapon.interval) : null), '/мин');
@@ -145,7 +154,7 @@
   }
 
   function render(ctx) {
-    const {content, chosen, equipment, equipmentIcons, escape: e, format, picture, levelBadge} = ctx;
+    const {content, chosen, equipment, equipmentIcons, escape: e, format, formatStat = format, picture, levelBadge} = ctx;
     const items = equipment.items.filter(item => item.unit === chosen.entity && [1, 3].includes(chosen.type));
     const title = `<div class="breadcrumb">СПРАВОЧНИК <span> / </span> КОНСТРУКТОР ШМОТА <span> / </span> ${e(chosen.name)}</div>
       <header class="compare-heading">
@@ -247,13 +256,15 @@
     const statGroups = groups.map(({title, note, rows}) => `<tbody>
       <tr class="compare-stat-group"><th colspan="3" scope="rowgroup">${e(title)}${note ? `<small>${e(note)}</small>` : ''}</th></tr>
       ${rows.map(metric => {
+        const shown = metric.values.map(value => Number.isFinite(value)
+          ? formatStat(value, metric.digits ?? 2, metric.unitLabel) : '—');
         const cells = metric.values.map((value, index) => {
           const other = metric.values[1 - index];
-          const better = Number.isFinite(value) && Number.isFinite(other) &&
+          const better = shown[0] !== shown[1] && Number.isFinite(value) && Number.isFinite(other) &&
             (metric.smallerIsBetter ? other - value : value - other) > 1e-6;
           const armorHealth = metric.armorHealth?.[index];
           const amount = Number.isFinite(value)
-            ? `<strong>${e(format(value, 2))}</strong>${metric.unitLabel ? ` <span class="compare-stat-unit">${e(metric.unitLabel)}</span>` : ''}`
+            ? `<strong>${e(shown[index])}</strong>${metric.unitLabel ? ` <span class="compare-stat-unit">${e(metric.unitLabel)}</span>` : ''}`
             : '—';
           return `<td${better ? ' class="compare-stat-better"' : ''}>${amount}${Number.isFinite(armorHealth)
             ? `<small class="compare-stat-detail">+${e(format(armorHealth, 2))} HP от брони</small>` : ''}</td>`;

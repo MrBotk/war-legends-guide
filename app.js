@@ -48,10 +48,25 @@
   const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const language = window.SiteLanguage;
   const format = (value, digits = 0) => Number(value).toLocaleString(language?.locale || 'ru-RU', {maximumFractionDigits: Math.min(3, Math.max(0, digits))});
+  function statNumber(value, digits) {
+    const scale = 10 ** digits;
+    const scaled = Math.abs(value) * scale;
+    const result = Math.round(scaled + Number.EPSILON * scaled) / scale;
+    return result === 0 ? 0 : Math.sign(value) * result;
+  }
+  function formatStat(value, digits, unit) {
+    const result = statNumber(value, digits);
+    if (unit === 'кл.' && !Number.isInteger(result)) {
+      return result.toLocaleString(language?.locale || 'ru-RU', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    }
+    return format(result, digits);
+  }
   const picture = (name, className = '', alt = '') => `<img class="${className}" src="assets/${encodeURIComponent(name || 'icon_cards')}.${name === 'health_bar' ? 'png' : 'webp'}" alt="${escape(alt)}" onerror="this.onerror=null;this.src='assets/icon_cards.webp'">`;
   const levelBadge = (level, id='') => `<span class="level-badge"><img class="level-badge__flag" src="assets/image_card_level_flag_light.webp" alt="" aria-hidden="true"><img class="level-badge__gold" src="assets/image_card_level_flag_panel_dark.webp" alt="" aria-hidden="true"><img class="level-badge__panel" src="assets/image_card_level_flag_panel_light.webp" alt="" aria-hidden="true"><span class="level-badge__number"${id?` id="${escape(id)}"`:''}>${escape(level)}</span></span>`;
   function characteristicIcon(name, field = '') {
     const text = `${name || ''} ${field}`.toLocaleLowerCase('ru');
+    if (/золот|рудник|бонус за рейс|увеличение добычи/.test(text)) return 'icon_deltafield_gold';
+    if (/древесин/.test(text)) return 'icon_deltafield_wood';
     if (/крит|crit/.test(text)) return /урон|dmg/.test(text) ? 'icon_deltafield_crit_dmg' : 'icon_deltafield_crit_chance';
     if (/сопр|resist/.test(text)) {
       if (/режущ|cut/.test(text)) return 'icon_deltafield_resist_cutting';
@@ -140,7 +155,6 @@
     newZombieLifePerc:['Здоровье призванного зомби',null,'внутр. ед.'],effectDuration:['Длительность эффекта',null,'внутр. ед.'],
     explosion_decr:['Ослабление взрыва',null,'внутр. ед.']
   };
-  // The movement field stores an interval: the game displays 600 / interval per minute.
   const movementIntervals = {1:8,3:8,5:9,7:7,13:7,17:7,19:6,21:9,22:9,29:8,30:8,39:7,43:8,201:8,203:8,205:5,1001:8,1003:8,1005:7,1007:6,1011:7,1013:7,1019:7,1023:8,1027:8,1029:9,1030:9,1031:10,1041:7,1045:8,1201:8,1203:7,1205:9};
   const heroAbilityTargets = {
     51:{ultimate:['190:1','12:102'],passive:['190:2','233:201']},
@@ -164,7 +178,7 @@
     const targets=chosen.type===3 ? heroAbilityTargets[chosen.entity] : null;
     const key=`${action.type}:${action.id}`;
     const ability=targets?.ultimate.includes(key) ? 'Ультимейт' : targets?.passive.includes(key) ? 'Пассивка' : '';
-    const group=ability ? `${ability} · ` : hint?.group && (hint.showGroup || !['Атака','Защита','Перемещение'].includes(hint.group)) ? `${hint.group} · ` : '';
+    const group=hint?.attackLabel ? `${hint.attackLabel} · ` : ability ? `${ability} · ` : hint?.group && (hint.showGroup || !['Атака','Защита','Перемещение'].includes(hint.group)) ? `${hint.group} · ` : '';
     const factor=hint?.factor ?? fallback[1];
     const unit=hint?.factor != null ? hint.unit : fallback[2];
     const amount=action.value*(factor ?? 1);
@@ -394,7 +408,7 @@
     if(mode==='battle-pass'){window.BattlePassPage.render({content,format,picture,levelBadge});return}
     if(mode==='talents'){window.TalentsPage.render({content,escape,format,picture});return}
     if(mode==='equipment'){renderEquipment();return}
-    if(mode==='compare'){window.GearCompare.render({content,chosen,equipment,equipmentIcons,escape,format,picture,levelBadge});return}
+    if(mode==='compare'){window.GearCompare.render({content,chosen,equipment,equipmentIcons,escape,format,formatStat,picture,levelBadge});return}
     const item=chosen, current=findLevel(selectedLevel) || item.levels[0], prev=findLevel(current.level-1);
     document.querySelector('#selection-status').textContent=`${item.name}, уровень ${current.level}`;
     const maxLevel=Math.max(...item.levels.map(level=>level.level));
@@ -409,9 +423,13 @@
     if(stats.length){
       const grouped=new Map();
       for(const stat of stats){const group=stat.group || 'Основные';if(!grouped.has(group))grouped.set(group,[]);grouped.get(group).push(stat)}
-      const order=['Основные','Атака','Защита','Перемещение','Общие'];
+      const order=['Основные','Атака',item.secondaryAttack,'Защита','Перемещение','Общие'];
       const groups=[...grouped].sort(([a],[b])=>{const ai=order.indexOf(a),bi=order.indexOf(b);return (ai<0?order.length:ai)-(bi<0?order.length:bi)});
-      details=groups.map(([group,entries])=>`<section class="game-stat-group"><h4 class="game-stat-title">${escape(group)}</h4><div class="game-stat-grid">${entries.map(s=>{const old=previous.find(p=>p.name===s.name&&(p.group||'Основные')===(s.group||'Основные'));const delta=old && typeof old.value==='number' && typeof s.value==='number' ? s.value-old.value : 0;const displayed=typeof s.value==='number'?format(s.value,s.digits ?? 0):escape(s.value);return `<div class="game-stat">${statPicture(s.name)}<div class="game-stat-copy"><div class="game-stat-value">${displayed}${s.unit?` <span>${escape(s.unit)}</span>`:''}${Math.abs(delta)>1e-9?` <em>${delta>0?'+':''}${format(delta,2)}</em>`:''}</div><div class="game-stat-label">${escape(s.name)}</div></div></div>`}).join('')}</div></section>`).join('');
+      details=groups.map(([group,entries])=>`<section class="game-stat-group"><h4 class="game-stat-title">${escape(group==='Атака' && item.attackLabel || group)}</h4><div class="game-stat-grid">${entries.map(s=>{const old=previous.find(p=>p.name===s.name&&(p.group||'Основные')===(s.group||'Основные'));const digits=s.digits ?? 0;
+        const delta=old && Number.isFinite(old.value) && Number.isFinite(s.value)
+          ? statNumber(s.value, digits)-statNumber(old.value, digits) : 0;
+        const displayed=Number.isFinite(s.value)?formatStat(s.value,digits,s.unit):escape(s.value);
+        return `<div class="game-stat">${statPicture(s.name)}<div class="game-stat-copy"><div class="game-stat-value">${displayed}${s.unit?` <span>${escape(s.unit)}</span>`:''}${Math.abs(delta)>1e-9?` <em>${delta>0?'+':''}${formatStat(delta,digits,s.unit)}</em>`:''}</div><div class="game-stat-label">${escape(s.name)}</div></div></div>`}).join('')}</div></section>`).join('');
     }
     content.innerHTML=`<div class="breadcrumb">СПРАВОЧНИК <span> / </span> ${escape(names[item.type])} <span> / </span> ${escape(item.name)}</div>
       <div class="hero"><div class="portrait">${picture(item.icon,'',item.name)}</div><div><div class="title-label">${escape(names[item.type].toUpperCase())} · ${escape(faction(item).toUpperCase())}</div><h2>${escape(item.name)}</h2><p class="description">${escape(item.description || 'Характеристики и прокачка.')}</p>${item.iconAvailable?'':'<p class="summary-note">Иконка карточки пока недоступна.</p>'}</div><div class="hero-badge" data-rarity="${escape(item.rarity)}">${escape(cardKind(item).toUpperCase())}</div></div>
