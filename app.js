@@ -84,6 +84,7 @@
     if (/дальност|метк|точност|distance|accuracy/.test(text)) return 'icon_deltafield_range';
     if (/радиус|radius/.test(text)) return 'icon_deltafield_radius';
     if (/разворот|rotate/.test(text)) return 'icon_deltafield_turnspeed';
+    if (text.includes('урон в движении')) return 'icon_deltafield_dmg';
     if (/движени|перемещен|speed/.test(text) && !/атаки|attack/.test(text)) return 'icon_deltafield_movespeed';
     if (/скорость атаки|ускорение атаки|round_len|attack_speed/.test(text)) return 'icon_deltafield_attack_speed';
     if (/урон|атак|damage|dmg|attack/.test(text)) return 'icon_deltafield_dmg';
