@@ -61,7 +61,10 @@
       <div class="search"><span aria-hidden="true">⌕</span><label class="sr-only" for="search">Поиск в выбранной категории</label><input id="search" type="search" placeholder="Поиск в категории" autocomplete="off"><button type="button" id="clear-search" aria-label="Очистить поиск" hidden>×</button></div>
       <div class="tabs" role="group" aria-label="Категория"><button type="button" data-type="3" class="active" aria-pressed="true"><img src="assets/category_heroes.webp" alt="" aria-hidden="true">Герои</button><button type="button" data-type="1" aria-pressed="false"><img src="assets/category_troops.webp" alt="" aria-hidden="true">Армия</button><button type="button" data-type="2" aria-pressed="false"><img src="assets/category_buildings.webp" alt="" aria-hidden="true">Здания</button><button type="button" data-type="4" aria-pressed="false"><img src="assets/category_scrolls.webp" alt="" aria-hidden="true">Свитки</button><button type="button" data-type="5" aria-pressed="false"><img src="assets/category_neutrals.webp" alt="" aria-hidden="true">Нейтралы</button></div>
       <div id="list" class="entity-list"></div>
-      <div class="sidebar-animation" aria-hidden="true"><img src="assets/ayaya-march.gif" alt=""></div>
+      <picture class="sidebar-animation" aria-hidden="true">
+        <source media="(prefers-reduced-motion: reduce)" srcset="assets/archer-still.png">
+        <img src="assets/archer-dance.gif" width="192" height="192" alt="">
+      </picture>
     </aside>
     <div class="content-column">
       <span id="selection-status" class="sr-only" role="status" aria-live="polite"></span>
